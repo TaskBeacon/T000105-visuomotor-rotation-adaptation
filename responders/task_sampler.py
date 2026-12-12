@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-import random as _random
 from dataclasses import dataclass, field
+from math import hypot, inf, nextafter
 from typing import Any
 
+from psyflow.pointer_reach import polar_point
 from psyflow.sim.contracts import Action, Feedback, Observation, SessionInfo
 
 
@@ -32,7 +33,18 @@ def _hand_angle(factors: dict[str, Any], compensation: float) -> float:
     target = float(factors.get("target_angle_deg", 0.0))
     rotation = float(factors.get("rotation_deg", 45.0))
     direction = 1.0 if rotation >= 0.0 else -1.0
-    return target - direction * float(compensation)
+    requested = target - direction * float(compensation)
+    # The simulated endpoint is exactly on the boundary. Floating-point
+    # projection may fall one ulp inside it and spuriously trigger timeout.
+    radius = float(factors["target_distance_deg"])
+    angle = requested
+    for _ in range(32):
+        if angle - requested > 1e-10:
+            break
+        if hypot(*polar_point(radius, angle)) >= radius:
+            return angle
+        angle = nextafter(angle, inf)
+    raise ArithmeticError("Could not represent simulated endpoint at the configured radius")
 
 
 @dataclass
@@ -88,14 +100,12 @@ class TaskSamplerResponder:
         self._rng = None
 
     def _random(self) -> float:
-        return float(self._rng.random()) if hasattr(self._rng, "random") else _random.random()
+        return float(self._rng.random())
 
     def _normal(self, mean: float, sd: float) -> float:
         if hasattr(self._rng, "normal"):
             return float(self._rng.normal(mean, sd))
-        if hasattr(self._rng, "gauss"):
-            return float(self._rng.gauss(mean, sd))
-        return _random.gauss(mean, sd)
+        return float(self._rng.gauss(mean, sd))
 
     def act(self, observation: Observation) -> Action:
         keys = [str(value) for value in observation.valid_keys]

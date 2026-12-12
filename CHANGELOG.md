@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## [Unreleased]
+
+- Reject mismatched profiles, identify simulation traces and remove advance rotation cues.
+- Prevent false timeouts caused by floating-point projection of synthetic movement endpoints.
+- Export participant, run mode, fixture status and plan seed. Preserve fixed adaptation windows and missing baseline estimates.
+
 ## [v0.1.0] - 2026-08-29
 
 ### Added

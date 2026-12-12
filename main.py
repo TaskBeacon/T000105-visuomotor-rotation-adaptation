@@ -58,7 +58,8 @@ def _wait_screen(bank, stim_id, win, kb, triggers, **formats) -> None:
 
 
 def _check_screen(bank, stim_id, correct_key, win, kb, settings, triggers) -> bool:
-    keys = list(settings.check_keys)
+    # The built-in scripted responder takes the first available key.
+    keys = sorted(settings.check_keys, key=lambda key: key != correct_key)
     unit = StimUnit(stim_id, win, kb, runtime=triggers).add_stim(bank.get(stim_id))
     set_trial_context(
         unit,
@@ -75,7 +76,10 @@ def _check_screen(bank, stim_id, correct_key, win, kb, settings, triggers) -> bo
         keys=keys,
         duration=float(settings.check_deadline),
         onset_trigger=settings.triggers.get(stim_id),
-        response_trigger={correct_key: settings.triggers.get("check_correct")},
+        response_trigger={
+            key: settings.triggers.get("check_correct" if key == correct_key else "check_failed")
+            for key in keys
+        },
         timeout_trigger=settings.triggers.get("check_failed"),
     )
     return unit.get_state("response", None) == correct_key
@@ -112,6 +116,9 @@ def _run_specs(specs, *, block_id, block_idx, settings, win, kb, bank, triggers)
 def run(options) -> None:
     root = Path(__file__).resolve().parent
     config = load_config(str(options.config_path))
+    profile = "qa" if "qa" in config["raw"] else "sim" if "sim" in config["raw"] else "human"
+    if options.mode != profile:
+        raise ValueError(f"Cannot run {profile} profile in {options.mode} mode")
     output_dir, scope, context = None, nullcontext(), None
     if options.mode in ("qa", "sim"):
         context = context_from_config(task_dir=root, config=config, mode=options.mode)
@@ -127,13 +134,13 @@ def run(options) -> None:
 
         settings = TaskSettings.from_dict(config["task_config"])
         settings.add_subinfo(subject)
+        settings.run_mode = options.mode
         if output_dir is not None:
             settings.save_path = str(output_dir)
-        if options.mode == "qa" and output_dir is not None:
             output_dir.mkdir(parents=True, exist_ok=True)
-            settings.res_file = str(output_dir / "qa_trace.csv")
-            settings.log_file = str(output_dir / "qa_psychopy.log")
-            settings.json_file = str(output_dir / "qa_settings.json")
+            settings.res_file = str(output_dir / f"{options.mode}_trace.csv")
+            settings.log_file = str(output_dir / f"{options.mode}_psychopy.log")
+            settings.json_file = str(output_dir / f"{options.mode}_settings.json")
 
         settings.triggers = config["trigger_config"]
         triggers = initialize_triggers(mock=True) if options.mode in ("qa", "sim") else initialize_triggers(config)
@@ -145,7 +152,7 @@ def run(options) -> None:
 
         _wait_screen(bank, "instruction", win, kb, triggers)
         if not _check_screen(bank, "comprehension_check", "a", win, kb, settings, triggers):
-            triggers.send(settings.triggers.get("check_failed"))
+            triggers.send(settings.triggers.get("experiment_end"))
             triggers.close()
             win.close()
             return
@@ -171,7 +178,7 @@ def run(options) -> None:
         rows.extend(_run_specs(plans["baseline"][:check_after], block_id="baseline", block_idx=0, settings=settings, win=win, kb=kb, bank=bank, triggers=triggers))
         if check_after < len(plans["baseline"]) or len(plans["baseline"]) >= int(settings.attention_check_after_trial):
             if not _check_screen(bank, "attention_check", "b", win, kb, settings, triggers):
-                triggers.send(settings.triggers.get("check_failed"))
+                triggers.send(settings.triggers.get("experiment_end"))
                 triggers.close()
                 win.close()
                 return

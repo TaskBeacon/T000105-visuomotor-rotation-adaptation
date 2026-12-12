@@ -141,29 +141,33 @@ def annotate_analysis(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         for row in rows
         if row.get("analysis_phase") == "baseline" and not row.get("outlier")
     )
-    baseline_bias = mean(baseline) if baseline else 0.0
+    baseline_bias = mean(baseline) if baseline else None
     for row in rows:
         value = row.get("compensation_angle_deg")
         row["baseline_bias_deg"] = baseline_bias
-        row["baseline_corrected_angle_deg"] = float(value) - baseline_bias if isinstance(value, (int, float)) else None
+        row["baseline_corrected_angle_deg"] = (
+            float(value) - baseline_bias
+            if baseline_bias is not None and isinstance(value, (int, float)) and not row["outlier"]
+            else None
+        )
     return rows
 
 
 def summarize_phases(rows: list[dict[str, Any]], *, window: int = 10) -> dict[str, Any]:
     valid = [row for row in rows if not row.get("outlier")]
-    adaptation = [row for row in valid if row.get("analysis_phase") == "adaptation"]
+    adaptation = [row for row in rows if row.get("analysis_phase") == "adaptation"]
     aftereffect = [row for row in valid if row.get("analysis_phase") == "aftereffect"]
     width = max(1, int(window))
 
     def average(group: Sequence[dict[str, Any]]) -> float | None:
-        values = _numbers(row.get("baseline_corrected_angle_deg") for row in group)
+        values = _numbers(row.get("baseline_corrected_angle_deg") for row in group if not row.get("outlier"))
         return mean(values) if values else None
 
     return {
         "trial_count": len(rows),
         "valid_trial_count": len(valid),
         "timeout_count": sum(bool(row.get("timed_out")) for row in rows),
-        "baseline_bias_deg": rows[0].get("baseline_bias_deg", 0.0) if rows else 0.0,
+        "baseline_bias_deg": rows[0].get("baseline_bias_deg") if rows else None,
         "early_adaptation_deg": average(adaptation[:width]),
         "late_adaptation_deg": average(adaptation[-width:]),
         "aftereffect_deg": average(aftereffect),

@@ -35,7 +35,10 @@ def run_trial(
         valid_keys=["pointer_reach"],
         block_id=block_name,
         condition_id=spec.condition_id,
-        task_factors={**spec.to_dict(), "stage": "reach", "target_position": target_position},
+        task_factors={
+            **spec.to_dict(), "stage": "reach", "target_position": target_position,
+            "target_distance_deg": float(settings.target_distance_deg),
+        },
         stim_id=f"{spec.condition_id}_reach",
     )
     target_trigger = settings.triggers.get(f"target_{spec.condition_id}")
@@ -76,6 +79,10 @@ def run_trial(
     )
     data: dict[str, Any] = {
         "trial_id": trial_id,
+        "subject_id": str(settings.subject_id),
+        "run_mode": settings.run_mode,
+        "synthetic_fixture": settings.run_mode != "human",
+        "schedule_seed": int(settings.plan_seed),
         "block_id": block_name,
         "block_idx": int(block_idx or 0),
         "condition": spec.condition_id,
